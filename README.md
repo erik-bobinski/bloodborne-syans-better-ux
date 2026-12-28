@@ -1,4 +1,4 @@
-# syan's Better UX for Bloodborne
+# syan's Better UX
 
 A small menu mod for Bloodborne 1.09 on PC, for the native port **bbport** and for [**syan's Better Co-op**](https://github.com/erik-bobinski/syans-Better-Co-op) (BBSC). One file, on and off with a tick in the launcher, where it is called **Better Menus**.
 

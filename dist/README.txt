@@ -1,4 +1,5 @@
-Better Menus 1.2 for Bloodborne 1.09 (bbport and BBSC / Yharnam Together)
+syan's Better UX 1.2 for Bloodborne 1.09 (bbport and BBSC / Yharnam Together)
+In the launcher it is called "Better Menus".
 
 INSTALL   Put "Better Menus.xml" into bbport's "patches" folder. That one file is the whole mod.
 ON / OFF  Launcher > Mods & patches > Third-party patches > tick or untick "Better Menus". Applies at the next start.
