@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Builds Better Menus.xml, the whole mod in one patch file.
+build.py BBPORT_FOLDER OUT_FOLDER   (needs clang and ld.lld; paths below)"""
+import struct, subprocess, sys, tempfile
+from pathlib import Path
+from xml.sax.saxutils import quoteattr
+HERE = Path(__file__).resolve().parent
+LLVM = Path('C:/msys64/clang64/bin')
+port, out = map(Path, sys.argv[1:3])
+sys.path.insert(0, str(port / 'scripts'))
+import hud_layout as swf, patches  # noqa: E402  (bbport's own GFX and eboot readers)
+
+# ---- code ----
+CALL, JUMP = b'\xe8', b'\xe9'
+HOOKS = [  # offset, original bytes, kind, our function
+    (0xda93, 'e8282e0000', CALL, 'read_header'),          # Scaleform: a movie file was opened
+    (0x11dc2, 'e8f9eaffff', CALL, 'read_header'),         # ... to look at its header only
+    (0x1bf7cf1, 'e85aaaffff', CALL, 's_active'),          # HUD update: the active item's widget
+    (0x1bf50f8, 'e8e3e3ffff', CALL, 'hud_built'),         # HUD movie: PlayerHUD is made
+    (0x1bf9f4e, 'e80d7d39ff', CALL, 's_next'),            # play: is "next item" pressed
+    (0x1ba14cc, '488dbdb0e5ffff', JUMP, 's_line'),        # inventory popup: after its Discard line
+    (0x1ba2d76, '418bbf68200000', CALL, 's_decide'),      # ... may the chosen line run (not at 0x1ba2d81: BBSC's trading hooks that)
+    (0x1ba0e70, '554889e54157', JUMP, 'item_popup'),      # inventory: an item was chosen
+    (0x1b9a660, 'e8cbb0f3ff', CALL, 'page_button'),       # inventory page: its Display button is added
+    (0x1ba6400, '554889e54157', JUMP, 'display_enabled'), # ... is that button shown
+    (0x1ba9b00, '554889e5488b7f08', JUMP, 'return_action'), # ... Return was pressed
+    (0x1b12608, 'e823c61400', CALL, 'row_draw'),          # item list: a row is drawn
+    (0x17d9204, '83f8ff750a', CALL, 's_picked'),          # an item was given to the player: after it is in the inventory
+    (0x1310624, '83f8ff7528', CALL, 's_given'),           # ... by an event script
+    (0x1b5c959, '83f8ff0f8489000000', CALL, 's_bought'),  # ... or bought in a shop
+    (0x1c81450, '554889e54157', JUMP, 's_tabs'),          # inventory: its tabs are listed
+    (0x1b9b96d, 'e88edd0c00', CALL, 'tab_title'),         # ... the name of the tab shown
+    (0x1c70490, 'e89b00ffff', CALL, 's_sort'),            # ... its items are sorted
+    (0x1c607a4, 'e877d9ffff', CALL, 'sort_value'),        # ... by this value of each
+    (0x1b9d57b, 'e89064f7ff', CALL, 's_panel'),           # ... the details of the item under the cursor
+    (0x1b9adab, 'e8c0ef0c00', CALL, 's_second'),          # ... and whether they have a second page
+    (0x156d662, 'e8e9d3ffff', CALL, 'save_slot'),         # a character is written for the save file
+    (0x156b970, '554889e54157', JUMP, 'load_slot'),       # ... and read
+]
+CAVE, CAVE_END = 0x20079a0, 0x200b020
+
+def run(*a): subprocess.run([str(x) for x in a], check=True)
+
+def code_writes():
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        (t / 'movie_data.h').write_text(movie_data())
+        cc = [LLVM / 'clang.exe', '--target=x86_64-unknown-linux-gnu']
+        run(*cc, '-Os', '-Wall', '-Werror', '-ffreestanding', '-fno-builtin', '-mno-red-zone', '-fno-stack-protector',
+            '-fno-asynchronous-unwind-tables', '-fpie', '-fno-jump-tables', '-I', t, '-c', HERE / 'better_menus.c', '-o', t / 'c.o')
+        run(*cc, '-Os', '-Wall', '-Werror', '-ffreestanding', '-fno-builtin', '-mno-red-zone', '-fno-stack-protector',
+            '-fno-asynchronous-unwind-tables', '-fpie', '-fno-jump-tables', '-I', t, '-c', HERE / 'movies.c', '-o', t / 'm.o')
+        run(*cc, '-c', HERE / 'stubs.s', '-o', t / 's.o')
+        kinds = subprocess.run([str(LLVM / 'llvm-objdump.exe'), '-r', str(t / 'c.o'), str(t / 'm.o'), str(t / 's.o')], capture_output=True, text=True, check=True).stdout
+        kinds = {w for l in kinds.splitlines() for w in l.split() if w.startswith('R_X86_64')}
+        assert kinds <= {'R_X86_64_PC32', 'R_X86_64_PLT32'}, f'absolute addresses in the code: {kinds}'
+        run(LLVM / 'ld.lld.exe', '-m', 'elf_x86_64', '-static', '-e', '0', '-T', HERE / 'game.ld', '-o', t / 'm.elf', t / 'c.o', t / 'm.o', t / 's.o')
+        elf = (t / 'm.elf').read_bytes()
+    shoff, = struct.unpack_from('<Q', elf, 0x28); num, stri = struct.unpack_from('<HH', elf, 0x3c)
+    S = [struct.unpack_from('<IIQQQQIIQQ', elf, shoff + 64 * i) for i in range(num)]
+    names = elf[S[stri][4]:S[stri][4] + S[stri][5]]
+    name = lambda s: names[s[0]:names.index(b'\0', s[0])].decode()
+    sec = {name(s): s for s in S}
+    text = elf[sec['.text'][4]:sec['.text'][4] + sec['.text'][5]]
+    assert sec['.text'][3] == CAVE and len(text) <= CAVE_END - CAVE and '.data' not in sec
+    st, sy = sec['.strtab'], sec['.symtab']
+    strs = elf[st[4]:st[4] + st[5]]; sym = {}
+    for i in range(sy[5] // 24):
+        n, _, _, _, v, _ = struct.unpack_from('<IBBHQQ', elf, sy[4] + 24 * i)
+        sym[strs[n:strs.index(b'\0', n)].decode()] = v
+    writes = [(CAVE + i, text[i:i + 256]) for i in range(0, len(text), 256)]
+    for at, old, kind, target in HOOKS:
+        old = bytes.fromhex(old)
+        new = kind + struct.pack('<i', sym[target] - (at + 5))
+        if kind == CALL: new += {5: b'', 7: b'\x66\x90', 9: b'\x0f\x1f\x40\0'}[len(old)]
+        elif len(old) == 7: new += b'\x66\x90'
+        writes.append((at, new))
+    return writes, text, sym
+
+def check(writes):
+    elf = (port / 'out/eboot.elf').read_bytes()
+    for at, old, _, t in HOOKS:
+        old = bytes.fromhex(old); now = patches.eboot_bytes(elf, at, at + len(old))
+        assert now == old, f'{t}: {at:#x} holds {now.hex()}, expected {old.hex()}'
+    blob = (port / 'out/patches.bin').read_bytes(); n, = struct.unpack_from('<Q', blob, 16); p = 24; taken = []
+    for _ in range(n):
+        o, l = struct.unpack_from('<QQ', blob, p); p += 16 + l; taken.append((o, o + l))
+    if (port / 'patches/Better Menus.xml').is_file():        # this mod, in any version, is in the list of the last start too
+        own = [(CAVE, CAVE_END)] + [(at, at + len(bytes.fromhex(old))) for at, old, _, _ in HOOKS]
+        taken = [(a, b) for a, b in taken if not any(x <= a and b <= y for x, y in own)]
+    for m in patches.ET.parse(port / 'patches/Bloodborne.xml').getroot().iter('Metadata'):
+        if m.get('AppVer') != '01.09': continue
+        for l in m.iter('Line'):
+            try: o = int(l.get('Address'), 0) - 0x400000; taken.append((o, o + len(patches.encode(l))))
+            except (TypeError, ValueError): pass
+    for o, d in writes:
+        hit = [hex(a) for a, b in taken if a < o + len(d) and o < b]
+        assert not hit, f'{o:#x} overlaps a patch of bbport: {hit[:3]}'
+    print(f'checked: {len(HOOKS)} hooks hold the 1.09 bytes, nothing overlaps {len(taken)} bbport writes')
+
+def write_xml(writes, path):
+    ids = sorted(patches.BLOODBORNE_IDS)
+    note = 'Next item preview, hold for the first item, Discard Selected, Recent Items tab.'
+    x = ['<?xml version="1.0" encoding="utf-8"?>', '<Patch>', '    <TitleID>', *(f'        <ID>{i}</ID>' for i in ids), '    </TitleID>',
+         f'    <Metadata Title="Bloodborne" Name="Better Menus" Note={quoteattr(note)} PatchVer="1.2" AppVer="01.09" AppElf="eboot.bin" isEnabled="true">',
+         '        <PatchList>', *(f'            <Line Type="bytes" Address="{o + 0x400000:#010x}" Value="{d.hex()}"/>' for o, d in writes),
+         '        </PatchList>', '    </Metadata>', '</Patch>', '']
+    path.parent.mkdir(parents=True, exist_ok=True); path.write_text('\n'.join(x), encoding='utf-8', newline='\n')
+
+# ---- ready-made movie tags for movies.c ----
+SCALE, LEFT, TOP, DEPTH = 0.5, 105.0, -49.0, 28           # the preview, in PlayerHUD's stage pixels
+SLOT = (-59.3, 52.9)                                      # the slot's top left corner in ActiveItem
+NEXT_ITEM, MARK, SUITCASE = 60001, 60002, 60003           # character ids no menu movie uses
+TAB_FRAME, TAB_X = 61, 905.65                             # the new picture's frame in the tabs; the tenth tab, one step after the ninth
+CASE_AT, CASE_TINT = (880, 160), (0.84, 0.955, 0.96)      # the game's own suitcase in MENU_Common_00100, tinted like the other tabs
+
+def polygon_shape(char, polygons, bounds):
+    """DefineShape3 of filled polygons: [(fill rgba, line rgba or None, line width, [(x, y)])], in stage pixels."""
+    w = swf.Writer()
+    def rect(x0, y0, x1, y1):
+        v = [round(k * 20) for k in (x0, x1, y0, y1)]; n = swf.signed_bits(*v); w.unsigned(n, 5)
+        for k in v: w.unsigned(k & ((1 << n) - 1), n)
+    rect(*bounds); head = w.bytes()
+    lines = [p for p in polygons if p[1]]
+    styles = bytes([len(polygons)]) + b''.join(b'\0' + bytes(p[0]) for p in polygons)
+    styles += bytes([len(lines)]) + b''.join(struct.pack('<H', round(p[2] * 20)) + bytes(p[1]) for p in lines)
+    w = swf.Writer(); fb = len(polygons).bit_length(); lb = max(1, len(lines).bit_length()); w.unsigned(fb, 4); w.unsigned(lb, 4)
+    for i, (_, line, _, pts) in enumerate(polygons, 1):
+        pts = [(round(x * 20), round(y * 20)) for x, y in pts]
+        n = swf.signed_bits(*pts[0]); w.unsigned(0, 1); w.unsigned(0b01101, 5)   # line style, fill 1, move
+        w.unsigned(n, 5)
+        for k in pts[0]: w.unsigned(k & ((1 << n) - 1), n)
+        w.unsigned(i, fb); w.unsigned(lines.index(polygons[i - 1]) + 1 if line else 0, lb)
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+            dx, dy = x1 - x0, y1 - y0; n = max(2, swf.signed_bits(dx, dy))
+            w.unsigned(0b11, 2); w.unsigned(n - 2, 4); w.unsigned(1, 1)
+            for k in (dx, dy): w.unsigned(k & ((1 << n) - 1), n)
+    w.unsigned(0, 6)
+    return swf.tag(32, struct.pack('<H', char) + head + styles + w.bytes())
+
+def suitcase():
+    """DefineShape of an 80 x 80 piece of the texture, as the game's own tab pictures; movies.c fills in the texture's id."""
+    size = bytes.fromhex('60003200003200'); edges = bytes.fromhex('10158c80c81e89c0e99c0e8640e9640000')
+    fill = b'\x42\0\0' + swf.write_matrix(((20 << 16, 20 << 16), None, (-CASE_AT[0] * 20, -CASE_AT[1] * 20)))
+    return swf.tag(2, struct.pack('<H', SUITCASE) + size + b'\x01' + fill + b'\0' + edges)
+
+def tint(rgb):
+    """CXFORMWITHALPHA that multiplies."""
+    v = [round(k * 256) for k in (*rgb, 1)]; n = swf.signed_bits(*v); w = swf.Writer(); w.unsigned(0b01, 2); w.unsigned(n, 4)
+    for k in v: w.unsigned(k & ((1 << n) - 1), n)
+    return w.bytes()
+
+CHECK = [(0, 19), (7, 12), (15, 20), (34, 0), (41, 7), (15, 34)]
+def movie_data():
+    x = LEFT - SLOT[0] * SCALE
+    source = (HERE / 'better_menus.c').read_text(encoding='utf-8')
+    assert f'#define PREVIEW_X {x:.2f} ' in source, f'PREVIEW_X should be {x:.2f}'
+    assert f'#define TAB_FRAME {TAB_FRAME} ' in source
+    m = ((round(SCALE * 65536),) * 2, None, (round((x - 4000) * 20), round((TOP - SLOT[1] * SCALE) * 20)))
+    tags = {'next_item_place': swf.tag(26, bytes([0x26]) + struct.pack('<HH', DEPTH, NEXT_ITEM) + swf.write_matrix(m) + b'NextItem\0'),
+            'mark_shape': polygon_shape(MARK, [((214, 170, 84, 34), None, 0, [(2, 2), (793, 2), (793, 89), (2, 89)]),
+                                               ((236, 196, 104, 255), (20, 14, 6, 230), 3, [(x + 738, y + 9) for x, y in CHECK])], (0, 0, 795, 92)),
+            'suitcase_shape': suitcase(),
+            'suitcase_place': swf.tag(26, bytes([0x0b]) + struct.pack('<HH', 1, SUITCASE) + tint(CASE_TINT)),
+            'tenth_tab': swf.tag(26, bytes([0x26]) + struct.pack('<HH', 4, 0) + swf.write_matrix((None, None, (round(TAB_X * 20), 0))) + b'Item_0_9\0'),
+            'mark_place': swf.tag(26, bytes([0x06]) + struct.pack('<HH', 1, MARK) + swf.write_matrix((None, None, (0, 0))))}
+    at = {'SUITCASE_TEXTURE_AT': tags['suitcase_shape'].index(b'\x42\0\0') + 1, 'TENTH_CELL_AT': 5}
+    assert len(tags['tenth_tab']) < 2 + 63                # a short tag: header, flags, depth, then the character
+    return f'enum {{ NEXT_ITEM = {NEXT_ITEM}, TAB_FRAME = {TAB_FRAME}, ' + ', '.join(f'{k} = {v}' for k, v in at.items()) + ' };\n' + ''.join(f'static const u8 {n}[] = {{{",".join(map(str, d))}}};\n' for n, d in tags.items())
+
+if __name__ == '__main__':
+    writes, text, _ = code_writes()
+    check(writes)
+    write_xml(writes, out / 'Better Menus.xml')
+    print(f'code {len(text)} of {CAVE_END - CAVE} bytes; {len(writes)} writes; wrote {out / "Better Menus.xml"}')
