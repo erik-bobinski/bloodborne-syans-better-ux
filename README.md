@@ -1,6 +1,6 @@
-# Better Menus for Bloodborne
+# syan's Better UX for Bloodborne
 
-A small menu mod for Bloodborne 1.09 on PC, for the native port **bbport** and for [**syan's Better Co-op**](https://github.com/erik-bobinski/syans-Better-Co-op) (BBSC). One file, on and off with a tick in the launcher.
+A small menu mod for Bloodborne 1.09 on PC, for the native port **bbport** and for [**syan's Better Co-op**](https://github.com/erik-bobinski/syans-Better-Co-op) (BBSC). One file, on and off with a tick in the launcher, where it is called **Better Menus**.
 
 ## What it does
 
@@ -20,9 +20,10 @@ A small menu mod for Bloodborne 1.09 on PC, for the native port **bbport** and f
 
 ## Install
 
-1. Put [`dist/Better Menus.xml`](dist/Better%20Menus.xml) into the port's `patches` folder.
-2. In the launcher, tick **Better Menus** under Mods & patches > Third-party patches.
-3. Start the game.
+1. Download the zip from [Releases](https://github.com/erik-bobinski/bloodborne-syans-better-ux/releases/latest) and unzip it.
+2. Put `Better Menus.xml` into the port's `patches` folder.
+3. In the launcher, tick **Better Menus** under Mods & patches > Third-party patches.
+4. Start the game.
 
 To remove it, delete the file.
 
