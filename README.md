@@ -1,6 +1,6 @@
 # Better Menus for Bloodborne
 
-A small menu mod for Bloodborne 1.09 on PC, for the native port **bbport** and for **syan's Better Co-op** (BBSC). One file, on and off with a tick in the launcher.
+A small menu mod for Bloodborne 1.09 on PC, for the native port **bbport** and for [**syan's Better Co-op**](https://github.com/erik-bobinski/syans-Better-Co-op) (BBSC). One file, on and off with a tick in the launcher.
 
 ## What it does
 
@@ -56,3 +56,7 @@ It checks that every place it changes holds the original 1.09 bytes and that not
 | `src/game.ld` | addresses in the 1.09 game program |
 
 No game files are included.
+
+## License
+
+[MIT](LICENSE)
