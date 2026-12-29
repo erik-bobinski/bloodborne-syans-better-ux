@@ -5,6 +5,7 @@
 #pragma GCC visibility push(hidden)
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long u64;
 #include "movie_data.h"
+#include "switches.h"
 extern void *g_Heap;                                      // Scaleform's memory
 extern u8 g_MemoryFileVt[];
 void g_MakeString(void *string, const char *text);
@@ -139,7 +140,11 @@ static u8 *tabs(u8 *o, const u8 *m, const u8 *end) {
 
 u64 edit_movie(u8 *out, const u8 *m, u64 size) {          // out has size + EXTRA bytes; the new size
     const u8 *end = m + size; u8 *o = 0;
-    if (size > 64 && m[0] == 'G' && m[1] == 'F' && m[2] == 'X' && !(o = hud(out, m, end)) && !(o = item_list(out, m, end))) o = tabs(out, m, end);
+    if (size > 64 && m[0] == 'G' && m[1] == 'F' && m[2] == 'X') { // none of the three finds its place in another's movie
+        if (ON(NEXT_PREVIEW)) o = hud(out, m, end);
+        if (!o && ON(DISCARD_SELECTED)) o = item_list(out, m, end);
+        if (!o && ON(RECENT_ITEMS)) o = tabs(out, m, end);
+    }
     if (!o) { copy(out, m, end); return size; }
     w32(out + 4, o - out);
     return o - out;
@@ -167,7 +172,7 @@ static MemoryFile *changed_movie(void *file) {
     }
     MemoryFile *m = (MemoryFile *)room;
     m->vt = (void **)(g_MemoryFileVt + 0x10); m->refs = 1; m->pad = 0;
-    g_MakeString(&m->name, "BetterMenus");
+    g_MakeString(&m->name, "BetterUX");
     m->data = out; m->size = now; m->at = 0; m->valid = 1;
     return m;
 }

@@ -1,4 +1,7 @@
 .intel_syntax noprefix
+.globl switches
+.section .switches, "ax"
+switches:  .zero 16
 .text
 .globl s_active, s_next, s_line, s_decide, o_ItemPopup, o_DisplayEnabled, o_ReturnAction
 .globl s_bought, s_given, s_picked, s_tabs, s_sort, s_panel, s_second, o_LoadSlot

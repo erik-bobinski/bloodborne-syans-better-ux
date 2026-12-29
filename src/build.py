@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds Better Menus.xml, the whole mod in one patch file.
+"""Builds "syan's Better UX.xml": one patch file with a patch for each feature, all of them switched on and off separately.
 build.py BBPORT_FOLDER OUT_FOLDER   (needs clang and ld.lld; paths below)"""
 import struct, subprocess, sys, tempfile
 from pathlib import Path
@@ -11,50 +11,68 @@ sys.path.insert(0, str(port / 'scripts'))
 import hud_layout as swf, patches  # noqa: E402  (bbport's own GFX and eboot readers)
 
 # ---- code ----
+NAME, VERSION = "syan's Better UX", '1.3'
 CALL, JUMP = b'\xe8', b'\xe9'
-HOOKS = [  # offset, original bytes, kind, our function
-    (0xda93, 'e8282e0000', CALL, 'read_header'),          # Scaleform: a movie file was opened
-    (0x11dc2, 'e8f9eaffff', CALL, 'read_header'),         # ... to look at its header only
-    (0x1bf7cf1, 'e85aaaffff', CALL, 's_active'),          # HUD update: the active item's widget
-    (0x1bf50f8, 'e8e3e3ffff', CALL, 'hud_built'),         # HUD movie: PlayerHUD is made
-    (0x1bf9f4e, 'e80d7d39ff', CALL, 's_next'),            # play: is "next item" pressed
-    (0x1ba14cc, '488dbdb0e5ffff', JUMP, 's_line'),        # inventory popup: after its Discard line
-    (0x1ba2d76, '418bbf68200000', CALL, 's_decide'),      # ... may the chosen line run (not at 0x1ba2d81: BBSC's trading hooks that)
-    (0x1ba0e70, '554889e54157', JUMP, 'item_popup'),      # inventory: an item was chosen
-    (0x1b9a660, 'e8cbb0f3ff', CALL, 'page_button'),       # inventory page: its Display button is added
-    (0x1ba6400, '554889e54157', JUMP, 'display_enabled'), # ... is that button shown
-    (0x1ba9b00, '554889e5488b7f08', JUMP, 'return_action'), # ... Return was pressed
-    (0x1b12608, 'e823c61400', CALL, 'row_draw'),          # item list: a row is drawn
-    (0x17d9204, '83f8ff750a', CALL, 's_picked'),          # an item was given to the player: after it is in the inventory
-    (0x1310624, '83f8ff7528', CALL, 's_given'),           # ... by an event script
-    (0x1b5c959, '83f8ff0f8489000000', CALL, 's_bought'),  # ... or bought in a shop
-    (0x1c81450, '554889e54157', JUMP, 's_tabs'),          # inventory: its tabs are listed
-    (0x1b9b96d, 'e88edd0c00', CALL, 'tab_title'),         # ... the name of the tab shown
-    (0x1c70490, 'e89b00ffff', CALL, 's_sort'),            # ... its items are sorted
-    (0x1c607a4, 'e877d9ffff', CALL, 'sort_value'),        # ... by this value of each
-    (0x1b9d57b, 'e89064f7ff', CALL, 's_panel'),           # ... the details of the item under the cursor
-    (0x1b9adab, 'e8c0ef0c00', CALL, 's_second'),          # ... and whether they have a second page
-    (0x156d662, 'e8e9d3ffff', CALL, 'save_slot'),         # a character is written for the save file
-    (0x156b970, '554889e54157', JUMP, 'load_slot'),       # ... and read
+PREVIEW, FIRST, DISCARD, RECENT = MENUS = range(4)        # as in switches.h
+SPRINT = 4
+PATCHES = [  # in the order of the numbers above: name, note
+    ('Next Item Preview', 'A small box beside the current quick item shows what D-pad down switches to.'),
+    ('Hold for First Item', 'Holding D-pad down goes back to the first quick item.'),
+    ('Discard Selected', 'Mark several items in the inventory and discard them together.'),
+    ('Recent Items', 'A first inventory tab with the last 100 items you got, newest on top.'),
+    ('Free Lock-On Sprint', 'Sprint in any direction while locked on, not only towards the target.'),
 ]
-CAVE, CAVE_END = 0x20079a0, 0x200b020
+HOOKS = [  # offset, original bytes, kind, our function, the features that need it
+    (0xda93, 'e8282e0000', CALL, 'read_header', {PREVIEW, DISCARD, RECENT}),    # Scaleform: a movie file was opened
+    (0x11dc2, 'e8f9eaffff', CALL, 'read_header', {PREVIEW, DISCARD, RECENT}),   # ... to look at its header only
+    (0x1bf7cf1, 'e85aaaffff', CALL, 's_active', {PREVIEW}),          # HUD update: the active item's widget
+    (0x1bf50f8, 'e8e3e3ffff', CALL, 'hud_built', {PREVIEW}),         # HUD movie: PlayerHUD is made
+    (0x1bf9f4e, 'e80d7d39ff', CALL, 's_next', {FIRST, DISCARD}),     # play: is "next item" pressed (ends the marking too)
+    (0x1ba14cc, '488dbdb0e5ffff', JUMP, 's_line', {DISCARD}),        # inventory popup: after its Discard line
+    (0x1ba2d76, '418bbf68200000', CALL, 's_decide', {DISCARD}),      # ... may the chosen line run (not at 0x1ba2d81: BBSC's trading hooks that)
+    (0x1ba0e70, '554889e54157', JUMP, 'item_popup', {DISCARD}),      # inventory: an item was chosen
+    (0x1b9a660, 'e8cbb0f3ff', CALL, 'page_button', {DISCARD, RECENT}), # inventory page: its Display button is added
+    (0x1ba6400, '554889e54157', JUMP, 'display_enabled', {DISCARD}), # ... is that button shown
+    (0x1ba9b00, '554889e5488b7f08', JUMP, 'return_action', {DISCARD}), # ... Return was pressed
+    (0x1b12608, 'e823c61400', CALL, 'row_draw', {DISCARD, RECENT}),  # item list: a row is drawn
+    (0x17d9204, '83f8ff750a', CALL, 's_picked', {RECENT}),           # an item was given to the player: after it is in the inventory
+    (0x1310624, '83f8ff7528', CALL, 's_given', {RECENT}),            # ... by an event script
+    (0x1b5c959, '83f8ff0f8489000000', CALL, 's_bought', {RECENT}),   # ... or bought in a shop
+    (0x1c81450, '554889e54157', JUMP, 's_tabs', {RECENT}),           # inventory: its tabs are listed
+    (0x1b9b96d, 'e88edd0c00', CALL, 'tab_title', {RECENT}),          # ... the name of the tab shown
+    (0x1c70490, 'e89b00ffff', CALL, 's_sort', {RECENT}),             # ... its items are sorted
+    (0x1c607a4, 'e877d9ffff', CALL, 'sort_value', {RECENT}),         # ... by this value of each
+    (0x1b9d57b, 'e89064f7ff', CALL, 's_panel', {RECENT}),            # ... the details of the item under the cursor
+    (0x1b9adab, 'e8c0ef0c00', CALL, 's_second', {RECENT}),           # ... and whether they have a second page
+    (0x156d662, 'e8e9d3ffff', CALL, 'save_slot', {RECENT}),          # a character is written for the save file
+    (0x156b970, '554889e54157', JUMP, 'load_slot', {RECENT}),        # ... and read
+    (0x1890b27, '80bb4502000000', CALL, 's_facing', {SPRINT}),       # lock-on: the player is to face the target
+    (0x1890c95, '80bb4502000000', CALL, 's_facing', {SPRINT}),       # ... while the target is looked for again
+    (0x150e85e, 'c5fa5905e6794103', CALL, 's_speed', {SPRINT}),      # a character turns: how fast
+    (0x1a19116, 'c5fa1185d0feffff', CALL, 's_turn', {SPRINT}),       # the player's script: TurnAngle
+    (0x1a142f1, '488b8bc8010000', CALL, 's_effect', {SPRINT}),       # ... has the player a special effect
+]
+PAD = {5: b'', 7: b'\x66\x90', 8: b'\x0f\x1f\x00', 9: b'\x0f\x1f\x40\0'}
+MENU_CODE, SPRINT_CODE = (0x20079a0, 0x200b020), (0x200b0e0, 0x200c5c0)
+SWITCHED_ON = bytes.fromhex('2b4f4e2b')                   # switches.h
+OLD_FILE = 'Better Menus.xml'                             # the mod's file up to 1.2
 
 def run(*a): subprocess.run([str(x) for x in a], check=True)
 
-def code_writes():
+def link(cave, script, *sources):
+    """Compiles the sources to one block of code at `cave`; its bytes and the addresses of its functions."""
     with tempfile.TemporaryDirectory() as t:
-        t = Path(t)
+        t = Path(t); objects = []
         (t / 'movie_data.h').write_text(movie_data())
         cc = [LLVM / 'clang.exe', '--target=x86_64-unknown-linux-gnu']
-        run(*cc, '-Os', '-Wall', '-Werror', '-ffreestanding', '-fno-builtin', '-mno-red-zone', '-fno-stack-protector',
-            '-fno-asynchronous-unwind-tables', '-fpie', '-fno-jump-tables', '-I', t, '-c', HERE / 'better_menus.c', '-o', t / 'c.o')
-        run(*cc, '-Os', '-Wall', '-Werror', '-ffreestanding', '-fno-builtin', '-mno-red-zone', '-fno-stack-protector',
-            '-fno-asynchronous-unwind-tables', '-fpie', '-fno-jump-tables', '-I', t, '-c', HERE / 'movies.c', '-o', t / 'm.o')
-        run(*cc, '-c', HERE / 'stubs.s', '-o', t / 's.o')
-        kinds = subprocess.run([str(LLVM / 'llvm-objdump.exe'), '-r', str(t / 'c.o'), str(t / 'm.o'), str(t / 's.o')], capture_output=True, text=True, check=True).stdout
+        flags = ['-Os', '-Wall', '-Werror', '-ffreestanding', '-fno-builtin', '-mno-red-zone', '-fno-stack-protector',
+                 '-fno-asynchronous-unwind-tables', '-fpie', '-fno-jump-tables', '-I', t, '-I', HERE]
+        for name in sources:
+            objects.append(t / (name + '.o')); run(*cc, *(flags if name.endswith('.c') else []), '-c', HERE / name, '-o', objects[-1])
+        kinds = subprocess.run([str(LLVM / 'llvm-objdump.exe'), '-r', *map(str, objects)], capture_output=True, text=True, check=True).stdout
         kinds = {w for l in kinds.splitlines() for w in l.split() if w.startswith('R_X86_64')}
         assert kinds <= {'R_X86_64_PC32', 'R_X86_64_PLT32'}, f'absolute addresses in the code: {kinds}'
-        run(LLVM / 'ld.lld.exe', '-m', 'elf_x86_64', '-static', '-e', '0', '-T', HERE / 'game.ld', '-o', t / 'm.elf', t / 'c.o', t / 'm.o', t / 's.o')
+        run(LLVM / 'ld.lld.exe', '-m', 'elf_x86_64', '-static', '-e', '0', '-T', HERE / script, '-o', t / 'm.elf', *objects)
         elf = (t / 'm.elf').read_bytes()
     shoff, = struct.unpack_from('<Q', elf, 0x28); num, stri = struct.unpack_from('<HH', elf, 0x3c)
     S = [struct.unpack_from('<IIQQQQIIQQ', elf, shoff + 64 * i) for i in range(num)]
@@ -62,49 +80,66 @@ def code_writes():
     name = lambda s: names[s[0]:names.index(b'\0', s[0])].decode()
     sec = {name(s): s for s in S}
     text = elf[sec['.text'][4]:sec['.text'][4] + sec['.text'][5]]
-    assert sec['.text'][3] == CAVE and len(text) <= CAVE_END - CAVE and '.data' not in sec
+    assert sec['.text'][3] == cave[0] and len(text) <= cave[1] - cave[0] and not {'.data', '.got'} & set(sec)
     st, sy = sec['.strtab'], sec['.symtab']
     strs = elf[st[4]:st[4] + st[5]]; sym = {}
     for i in range(sy[5] // 24):
         n, _, _, _, v, _ = struct.unpack_from('<IBBHQQ', elf, sy[4] + 24 * i)
         sym[strs[n:strs.index(b'\0', n)].decode()] = v
-    writes = [(CAVE + i, text[i:i + 256]) for i in range(0, len(text), 256)]
-    for at, old, kind, target in HOOKS:
-        old = bytes.fromhex(old)
-        new = kind + struct.pack('<i', sym[target] - (at + 5))
-        if kind == CALL: new += {5: b'', 7: b'\x66\x90', 9: b'\x0f\x1f\x40\0'}[len(old)]
-        elif len(old) == 7: new += b'\x66\x90'
-        writes.append((at, new))
-    return writes, text, sym
+    return text, sym
+
+def lines(at, data): return [(at + i, data[i:i + 256]) for i in range(0, len(data), 256)]
+
+def patch_writes():
+    """[writes of each patch]: the block of code it needs, its mark, its hooks."""
+    menus, sym = link(MENU_CODE, 'game.ld', 'menus.c', 'movies.c', 'stubs.s')
+    sprint, more = link(SPRINT_CODE, 'sprint.ld', 'sprint.c', 'sprint.s')
+    assert sym['switches'] == MENU_CODE[0] and menus[:16] == bytes(16)
+    shared = lines(MENU_CODE[0] + 16, menus[16:])         # not the marks: another feature's patch may have set them
+    writes = [shared + [(MENU_CODE[0] + 4 * f, SWITCHED_ON)] for f in MENUS] + [lines(SPRINT_CODE[0], sprint)]
+    for at, old, kind, target, users in HOOKS:
+        new = kind + struct.pack('<i', (more if users == {SPRINT} else sym)[target] - (at + 5))
+        size = len(bytes.fromhex(old))
+        if kind == CALL or size == 7: new += PAD[size]
+        for f in users: writes[f].append((at, new))
+    print(f'menus: {len(menus)} of {MENU_CODE[1] - MENU_CODE[0]} bytes; sprint: {len(sprint)} of {SPRINT_CODE[1] - SPRINT_CODE[0]}')
+    return writes
 
 def check(writes):
     elf = (port / 'out/eboot.elf').read_bytes()
-    for at, old, _, t in HOOKS:
+    for at, old, _, t, _ in HOOKS:
         old = bytes.fromhex(old); now = patches.eboot_bytes(elf, at, at + len(old))
         assert now == old, f'{t}: {at:#x} holds {now.hex()}, expected {old.hex()}'
+    marks = patches.eboot_bytes(elf, MENU_CODE[0], MENU_CODE[0] + 16)
+    assert all(marks[i:i + 4] != SWITCHED_ON for i in range(0, 16, 4)), 'a mark is there without its patch'
+    same = {}                                             # any mix of the patches, in any order, gives the same bytes
+    for p in writes:
+        for o, d in p:
+            for i, v in enumerate(d): assert same.setdefault(o + i, v) == v, f'two patches differ at {o + i:#x}'
     blob = (port / 'out/patches.bin').read_bytes(); n, = struct.unpack_from('<Q', blob, 16); p = 24; taken = []
     for _ in range(n):
         o, l = struct.unpack_from('<QQ', blob, p); p += 16 + l; taken.append((o, o + l))
-    if (port / 'patches/Better Menus.xml').is_file():        # this mod, in any version, is in the list of the last start too
-        own = [(CAVE, CAVE_END)] + [(at, at + len(bytes.fromhex(old))) for at, old, _, _ in HOOKS]
+    if any((port / 'patches' / f).is_file() for f in (OLD_FILE, NAME + '.xml')): # this mod, in any version, is in the list of the last start too
+        own = [MENU_CODE, SPRINT_CODE] + [(h[0], h[0] + len(bytes.fromhex(h[1]))) for h in HOOKS]
         taken = [(a, b) for a, b in taken if not any(x <= a and b <= y for x, y in own)]
     for m in patches.ET.parse(port / 'patches/Bloodborne.xml').getroot().iter('Metadata'):
         if m.get('AppVer') != '01.09': continue
         for l in m.iter('Line'):
             try: o = int(l.get('Address'), 0) - 0x400000; taken.append((o, o + len(patches.encode(l))))
             except (TypeError, ValueError): pass
-    for o, d in writes:
-        hit = [hex(a) for a, b in taken if a < o + len(d) and o < b]
-        assert not hit, f'{o:#x} overlaps a patch of bbport: {hit[:3]}'
-    print(f'checked: {len(HOOKS)} hooks hold the 1.09 bytes, nothing overlaps {len(taken)} bbport writes')
+    for a, b in taken:
+        hit = [o for o in range(a, b) if o in same]
+        assert not hit, f'{hit[0]:#x} is in a patch of bbport'
+    print(f'checked: {len(HOOKS)} hooks hold the 1.09 bytes, nothing overlaps {len(taken)} bbport writes, the patches agree with each other')
 
 def write_xml(writes, path):
     ids = sorted(patches.BLOODBORNE_IDS)
-    note = 'Next item preview, hold for the first item, Discard Selected, Recent Items tab.'
-    x = ['<?xml version="1.0" encoding="utf-8"?>', '<Patch>', '    <TitleID>', *(f'        <ID>{i}</ID>' for i in ids), '    </TitleID>',
-         f'    <Metadata Title="Bloodborne" Name="Better Menus" Note={quoteattr(note)} PatchVer="1.2" AppVer="01.09" AppElf="eboot.bin" isEnabled="true">',
-         '        <PatchList>', *(f'            <Line Type="bytes" Address="{o + 0x400000:#010x}" Value="{d.hex()}"/>' for o, d in writes),
-         '        </PatchList>', '    </Metadata>', '</Patch>', '']
+    x = ['<?xml version="1.0" encoding="utf-8"?>', '<Patch>', '    <TitleID>', *(f'        <ID>{i}</ID>' for i in ids), '    </TitleID>']
+    for (name, note), p in zip(PATCHES, writes):          # the launcher shows the author behind the name: the version is seen there
+        x += [f'    <Metadata Title="Bloodborne" Name={quoteattr(name)} Note={quoteattr(note)} Author="syan, v{VERSION}" PatchVer="{VERSION}" AppVer="01.09" AppElf="eboot.bin" isEnabled="true">',
+              '        <PatchList>', *(f'            <Line Type="bytes" Address="{o + 0x400000:#010x}" Value="{d.hex()}"/>' for o, d in p),
+              '        </PatchList>', '    </Metadata>']
+    x += ['</Patch>', '']
     path.parent.mkdir(parents=True, exist_ok=True); path.write_text('\n'.join(x), encoding='utf-8', newline='\n')
 
 # ---- ready-made movie tags for movies.c ----
@@ -153,7 +188,7 @@ def tint(rgb):
 CHECK = [(0, 19), (7, 12), (15, 20), (34, 0), (41, 7), (15, 34)]
 def movie_data():
     x = LEFT - SLOT[0] * SCALE
-    source = (HERE / 'better_menus.c').read_text(encoding='utf-8')
+    source = (HERE / 'menus.c').read_text(encoding='utf-8')
     assert f'#define PREVIEW_X {x:.2f} ' in source, f'PREVIEW_X should be {x:.2f}'
     assert f'#define TAB_FRAME {TAB_FRAME} ' in source
     m = ((round(SCALE * 65536),) * 2, None, (round((x - 4000) * 20), round((TOP - SLOT[1] * SCALE) * 20)))
@@ -169,7 +204,7 @@ def movie_data():
     return f'enum {{ NEXT_ITEM = {NEXT_ITEM}, TAB_FRAME = {TAB_FRAME}, ' + ', '.join(f'{k} = {v}' for k, v in at.items()) + ' };\n' + ''.join(f'static const u8 {n}[] = {{{",".join(map(str, d))}}};\n' for n, d in tags.items())
 
 if __name__ == '__main__':
-    writes, text, _ = code_writes()
+    writes = patch_writes()
     check(writes)
-    write_xml(writes, out / 'Better Menus.xml')
-    print(f'code {len(text)} of {CAVE_END - CAVE} bytes; {len(writes)} writes; wrote {out / "Better Menus.xml"}')
+    write_xml(writes, out / (NAME + '.xml'))
+    print(f'wrote {out / (NAME + ".xml")}: ' + ', '.join(f'{n} {len(p)}' for (n, _), p in zip(PATCHES, writes)))

@@ -1,14 +1,17 @@
-syan's Better UX 1.2 for Bloodborne 1.09 (bbport and BBSC / Yharnam Together)
-In the launcher it is called "Better Menus".
+syan's Better UX 1.3 for Bloodborne 1.09 (bbport and BBSC / syan's Better Co-op)
 
-INSTALL   Put "Better Menus.xml" into bbport's "patches" folder. That one file is the whole mod.
-ON / OFF  Launcher > Mods & patches > Third-party patches > tick or untick "Better Menus". Applies at the next start.
-REMOVE    Delete "Better Menus.xml".
+INSTALL   Put "syan's Better UX.xml" into the port's "patches" folder. That one file is the whole mod.
+          COMING FROM 1.2 OR OLDER: delete "Better Menus.xml" there. The two must not be used together.
+ON / OFF  Launcher > Mods & patches > Third-party patches: five features, each with its own switch, all on at first.
+          Changes apply at the next start.
+REMOVE    Delete "syan's Better UX.xml".
 
-WHAT IT DOES
-  Next item preview   A small box right of the current quick item shows what D-pad down switches to.
+THE FEATURES
+  Free Lock-On Sprint Sprint in any direction while locked on, not only towards the target. The camera stays on the
+                      target. Attacks and shots out of the sprint go at it, a tap of the dodge button is a sidestep.
+  Next Item Preview   A small box right of the current quick item shows what D-pad down switches to.
                       Status effect icons move over to make room. Hidden with fewer than two items equipped.
-  Back to the first   Hold D-pad down for about half a second to return to the first quick item.
+  Hold for First Item Hold D-pad down for about half a second to return to the first quick item.
   Discard Selected    Inventory > choose an item > Discard Selected. Then:
                         Cross   mark or unmark an item (works across all tabs)
                         Square  discard everything marked, after a Yes/No question
@@ -20,10 +23,10 @@ WHAT IT DOES
                       works here too. The tab appears once there is something to show.
 
 GOOD TO KNOW
+  - Works in co-op with syan's Better Co-op, item trading and the free sprint included. Only you need the mod; your
+    partners do not, and they see you run, turn and attack as usual.
   - The Recent Items list is kept in the character's save, in 1024 bytes at its end that the game does not use. The save
     works as before without the mod; the list then starts anew.
-  - Works in seamless co-op with BBSC (tested with 1.6.5 and with the version that adds "Quit to desktop"), item trading included. Only you need it; your
-    partners do not. Use version 1.1 or later there: 1.0 switches BBSC's item trading off.
   - The normal bbport turns third-party patches off for online play and its own co-op; the game is then as without the mod.
-  - Works together with mods that change the HUD or the item lists: it adds to whatever files the game loads.
+  - Works together with mods that change the HUD or the item lists, and with mods that put the jump on L3.
   - The new texts are English in every language.

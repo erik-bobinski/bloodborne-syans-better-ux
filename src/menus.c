@@ -1,12 +1,15 @@
-// Better Menus for Bloodborne 1.09 (bbport). Compiled to a flat blob that replaces code the game
-// never runs (see game.ld); build.py turns it into a patch file.
+// The menu features of syan's Better UX for Bloodborne 1.09 (bbport). Compiled to a flat blob that replaces code the game
+// never runs (see game.ld); build.py turns it into patches, one for each feature, that can be switched on one by one.
 //  1. HUD: a small preview of the next quick item, right of the current one.
 //  2. Holding "next item" goes back to the first quick item.
 //  3. Inventory: "Discard Selected" marks several items and discards them together.
 //  4. Inventory: a first tab "Recent Items", the last things picked up, newest at the top; kept in the save.
+// Every one of them brings this whole blob, so any mix of them writes the same bytes; what a feature alone adds are its
+// hooks (build.py) and its mark in switches[], for the code that several features go through.
 #pragma GCC visibility push(hidden)                        // everything by distance: the image can load anywhere
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long u64; typedef int i32;
 #define AT(p, o, T) (*(T *)((u8 *)(p) + (o)))
+#include "switches.h"
 
 typedef struct { u64 q[7]; } Image;                       // picture of an item: movie frame, rectangle, texture
 typedef struct { const u16 *raw; u64 string[6]; u64 flag; } Text; // raw wins over the string
@@ -166,6 +169,7 @@ static void end_mode(void);
 int next_pressed(void *pad, int key, float dt) {          // every frame of play with the HUD's controls live
     if (S.mode || S.pending) end_mode();                  // nothing of the menus outlives them
     int now = g_KeyPressed(pad, key);
+    if (!ON(FIRST_ITEM)) return now;
     u32 *bits = AT(AT(AT(pad, 0x10, void *), 8, void *), 0x58, u32 *);
     int down = bits[312 / 32] >> (312 % 32) & 1;          // D-pad down
     if (now & 1) { S.armed = 1; S.held = 0; }
@@ -460,10 +464,9 @@ int load_slot(void *saves, u8 *slot, i32 size) {          // a character is read
     return ok;
 }
 
-void page_button(void *page, void *button, Function *action, Function *enabled) { // the page adds its Display button
-    if (S.mode) end_mode();                               // a new page
-    fit_tabs(page);
+static void add_confirm(void *page) {                     // the button that discards what is marked
     u64 mine[0x18]; Text t; Function a, e;
+    if (S.mode) end_mode();                               // a new page
     g_Text(&t, 200, 102011); t.raw = S.label;
     g_SquareButton(mine, &t);
     make(&a, CONFIRM, op_confirm, page); make(&e, MARKING, op_marking, page);
@@ -472,6 +475,10 @@ void page_button(void *page, void *button, Function *action, Function *enabled) 
     if (k) ((void (*)(void *, int))(*(void ***)k)[4])(k, (void *)k != (void *)mine);
     for (int s = 0x38; s <= 0x78; s += 0x40)
         if (AT(mine, s + 0x28, u64) >= 8) { void **al = AT(mine, s + 0x30, void **); ((void (*)(void *, void *))(*(void ***)al)[0x70 / 8])(al, AT(mine, s + 0x10, void *)); }
+}
+void page_button(void *page, void *button, Function *action, Function *enabled) { // the page adds its Display button
+    if (ON(RECENT_ITEMS)) fit_tabs(page);
+    if (ON(DISCARD_SELECTED)) add_confirm(page);
     g_AddButton(page, button, action, enabled);
 }
 int display_enabled(void **self) { return S.mode && S.page == self[1] ? 0 : o_DisplayEnabled(self); }
@@ -485,11 +492,7 @@ static int plain_row(void *row, const char *part, int shown) { // a part of a ro
     drop(&c);
     return there;
 }
-void row_draw(void *item, void *clip) {
-    // Only our tab draws gear in plain rows. The game fills in what a kind of item has and leaves the rest of the row
-    // as the last item left it: gear has numbers but no description, a gem not even a second number.
-    int kind = id_of(item) >> 28, gear = kind != 4, plain = plain_row(clip, "Param_0_T", 1);
-    if (plain) plain_row(clip, "Param_1", 1);
+static void mark_row(void *item, void *clip) {
     u8 *flags = (u8 *)item + 2;                           // bit 2: the row's "Selected" mark, whose picture movies.c adds
     if (S.mode && find(item) >= 0) {
         Clip c;
@@ -498,7 +501,14 @@ void row_draw(void *item, void *clip) {
         if (is_clip(&c)) place_clip(&c, 0, 0, 100);
         drop(&c);
     } else *flags &= ~4;
+}
+void row_draw(void *item, void *clip) {
+    // Only our tab draws gear in plain rows. The game fills in what a kind of item has and leaves the rest of the row
+    // as the last item left it: gear has numbers but no description, a gem not even a second number.
+    int kind = id_of(item) >> 28, plain = ON(RECENT_ITEMS) && plain_row(clip, "Param_0_T", 1);
+    if (plain) plain_row(clip, "Param_1", 1);
+    if (ON(DISCARD_SELECTED)) mark_row(item, clip);
     g_RowDraw(item, clip);
-    if (plain && gear) plain_row(clip, "Param_0_T", 0);
+    if (plain && kind != 4) plain_row(clip, "Param_0_T", 0);
     if (plain && kind == 8) plain_row(clip, "Param_1", 0);
 }

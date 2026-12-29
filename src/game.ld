@@ -12,10 +12,10 @@ g_FillTabs6 = 0x1c81456; g_ShowDetails = 0x1b13a10; g_SecondDetails = 0x1c69d70;
 SECTIONS
 {
   . = 0x20079a0;                       /* 87 play-log writers nothing calls, up to 0x200b020 */
-  .text : { *(.text .text.*) *(.rodata .rodata.*) }
+  .text : { *(.switches) *(.text .text.*) *(.rodata .rodata.*) }
   ASSERT(. <= 0x200b020, "code does not fit")
   . = 0x56d3100;                       /* the data segment's unused tail; bbport's own values start at 0x56d3f80 */
   .bss (NOLOAD) : { *(.bss .bss.* COMMON) }
-  ASSERT(. <= 0x56d3f80, "state does not fit")
+  ASSERT(. <= 0x56d3f50, "state does not fit")   /* sprint.ld's follows */
   /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) *(.data*) }
 }

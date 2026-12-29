@@ -5,10 +5,12 @@ port, game = map(Path, sys.argv[1:3]); sys.argv = ['build.py', str(port), 'unuse
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import build; from build import swf
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UcError, UC_PROT_ALL, UC_PROT_READ
 from unicorn.x86_const import *
-_, text, sym = build.code_writes()
+text, sym = build.link(build.MENU_CODE, 'game.ld', 'menus.c', 'movies.c', 'stubs.s')
 PAGE, EXTRA = 4096, 1024
-def edit(movie):   # guard pages: the file ends at one, the output buffer too, so any access outside faults
-    u = Uc(UC_ARCH_X86, UC_MODE_64); u.mem_map(0x2007000, 0x5000, UC_PROT_ALL); u.mem_write(build.CAVE, text); u.mem_map(0x7000000, 0x10000)
+def edit(movie, on=build.MENUS):   # with these features switched on. Guard pages: the file ends at one, the output buffer too, so any access outside faults
+    u = Uc(UC_ARCH_X86, UC_MODE_64); u.mem_map(0x2007000, 0x5000, UC_PROT_ALL); u.mem_write(build.MENU_CODE[0], text)
+    for f in on: u.mem_write(build.MENU_CODE[0] + 4 * f, build.SWITCHED_ON)
+    u.mem_map(0x7000000, 0x10000)
     n = len(movie); room = -(-n // PAGE) * PAGE or PAGE; src = 0x10000000 + room - n; u.mem_map(0x10000000, room); u.mem_write(src, movie); u.mem_protect(0x10000000, room, UC_PROT_READ)
     m = n + EXTRA; room = -(-m // PAGE) * PAGE; dst = 0x20000000 + room - m; u.mem_map(0x20000000, room)
     u.mem_write(0x700f000, struct.pack('<Q', 0x2007010)); u.reg_write(UC_X86_REG_RSP, 0x700f000)
@@ -49,6 +51,11 @@ for name, d in cases.items():
 want = {'inventory.gfx'} | {f'itemlist_{k}.gfx' for k in ('normalitem', 'weapon', 'protector', 'gem')} | {k for k in cases if k == 'fe.gfx' or k.startswith(('ultrawide', 'mod '))}
 assert set(changed) == want, set(changed) ^ want
 print(len(cases), 'movies;', 'changed:', sorted(changed))
+whole = {k: edit(cases[k]) for k in want}                    # a feature alone changes its own movies, as with all of them on
+owner = lambda k: build.RECENT if k == 'inventory.gfx' else build.DISCARD if 'itemlist' in k else build.PREVIEW
+for f in build.MENUS:
+    for k in want: assert edit(cases[k], [f]) == (whole[k] if owner(k) == f else cases[k]), (build.PATCHES[f][0], k)
+print('each feature alone changes only its own')
 r = random.Random(1); t0 = time.time(); n = 0
 small = cases['itemlist_gem.gfx']; big = cases['fe.gfx']; tabs = cases['inventory.gfx']
 while time.time() - t0 < 12:                                 # damaged files: never outside the buffers, never endless
