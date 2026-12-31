@@ -1,4 +1,4 @@
-syan's Better UX 1.3 for Bloodborne 1.09 (bbport and BBSC / syan's Better Co-op)
+syan's Better UX 1.3.1 for Bloodborne 1.09 (bbport and BBSC / syan's Better Co-op)
 
 INSTALL   Put "syan's Better UX.xml" into the port's "patches" folder. That one file is the whole mod.
           COMING FROM 1.2 OR OLDER: delete "Better Menus.xml" there. The two must not be used together.

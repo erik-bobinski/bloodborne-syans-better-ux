@@ -11,7 +11,7 @@ sys.path.insert(0, str(port / 'scripts'))
 import hud_layout as swf, patches  # noqa: E402  (bbport's own GFX and eboot readers)
 
 # ---- code ----
-NAME, VERSION = "syan's Better UX", '1.3'
+NAME, VERSION = "syan's Better UX", '1.3.1'
 CALL, JUMP = b'\xe8', b'\xe9'
 PREVIEW, FIRST, DISCARD, RECENT = MENUS = range(4)        # as in switches.h
 SPRINT = 4
